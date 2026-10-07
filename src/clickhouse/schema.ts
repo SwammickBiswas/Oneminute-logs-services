@@ -21,10 +21,10 @@ export const createLogsTable = async () => {
     ingested_at DateTime DEFAULT now(),
     )
     ENGINE = MergeTree()
-    PARTITION BY toYYYYMMDD(timestamp)
+    PARTITION BY toYYYYMM(timestamp)
     ORDER BY (timestamp, keyId)
     TTL timestamp + INTERVAL 30 DAY DELETE 
-    SETTINGS index_granularit = 8192;
+    SETTINGS index_granularity = 8192;
     `,
   });
 };
