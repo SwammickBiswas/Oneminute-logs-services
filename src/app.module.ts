@@ -5,6 +5,7 @@ import { ConfigModule } from '@nestjs/config';
 import { ApiKeyModule } from './modules/api-key/api-key.module';
 import { DatabaseModule } from './database/database.module';
 import { RedisModule } from './infra/redis.module';
+import { LogsModule } from './modules/logs/logs.module';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { RedisModule } from './infra/redis.module';
     DatabaseModule,
     RedisModule,
     ApiKeyModule,
+    LogsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
