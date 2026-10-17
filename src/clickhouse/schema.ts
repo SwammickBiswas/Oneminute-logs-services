@@ -2,6 +2,10 @@ import { clickhouse } from './client';
 
 export const createLogsTable = async () => {
   await clickhouse.command({
+    query: 'CREATE DATABASE IF NOT EXISTS logs',
+  });
+
+  await clickhouse.command({
     query: `
     CREATE TABLE IF NOT EXISTS logs.events (
     keyId String,

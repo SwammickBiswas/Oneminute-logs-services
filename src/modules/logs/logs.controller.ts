@@ -6,8 +6,9 @@ import { LogsService } from './logs.service';
 @UseGuards(AuthGuard)
 export class LogsController {
   constructor(private readonly logsService: LogsService) {}
+
   @Post('send')
   async sendLogs(@Req() req: any, @Body() body: any) {
-    return this.logsService.sendLogs(body, req.user.key);
+    return this.logsService.sendLogs(body, req.user.keyId, req.user.id);
   }
 }
