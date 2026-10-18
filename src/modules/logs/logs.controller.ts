@@ -1,7 +1,15 @@
-import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGuard } from '../../guards/auth.guard';
 import { LogsService } from './logs.service';
-
+import express from 'express';
 @Controller('logs')
 @UseGuards(AuthGuard)
 export class LogsController {
@@ -10,5 +18,10 @@ export class LogsController {
   @Post('send')
   async sendLogs(@Req() req: any, @Body() body: any) {
     return this.logsService.sendLogs(body, req.user.keyId, req.user.id);
+  }
+
+  @Get('stream')
+  async startSSE(@Req() req: any, @Res() res: express.Response) {
+    return this.logsService.startSSE(req, res);
   }
 }

@@ -2,6 +2,7 @@ import { consumerOpts } from 'nats';
 import { getNats } from './index';
 import Redis from 'ioredis';
 import { clickhouse } from '../clickhouse/client';
+import { broadcastLogs } from '../sse/sseRegistry';
 
 const redis = new Redis({
   host: process.env.REDIS_HOST || 'localhost',
@@ -101,6 +102,8 @@ export async function startLogsConsumer() {
         values: transformed,
         format: 'JSONEachRow',
       });
+      broadcastLogs(transformed);
+
       msg.ack();
       if (now - lastBacklogUpdate > 1000) {
         lastBacklogUpdate = now;
@@ -112,7 +115,6 @@ export async function startLogsConsumer() {
           0;
         await redis.set('ingest:backlog', backlog);
       }
-      console.log('Logs updated to DB');
     } catch (error: any) {
       console.error(error?.message);
     }
