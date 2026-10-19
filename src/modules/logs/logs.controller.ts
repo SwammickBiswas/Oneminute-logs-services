@@ -14,7 +14,10 @@ import express from 'express';
 @UseGuards(AuthGuard)
 export class LogsController {
   constructor(private readonly logsService: LogsService) {}
-
+  @Get()
+  async getLogs(@Req() req: any) {
+    return this.logsService.getLogs(req);
+  }
   @Post('send')
   async sendLogs(@Req() req: any, @Body() body: any) {
     return this.logsService.sendLogs(body, req.user.keyId, req.user.id);

@@ -3,6 +3,15 @@ import { publishLogBatch } from '../../nats/producer';
 import { Response } from 'express';
 import { clickhouse } from '../../clickhouse/client';
 import { addClient } from '../../sse/sseRegistry';
+import { LRUCache } from 'lru-cache/raw';
+import { MAX_LIMIT } from '../../configs';
+
+const queryCooldown = new LRUCache<string, number>({ max: 50_000 });
+const resultCache = new LRUCache<
+  string,
+  { rows: any[]; totalCount: number; ts: number }
+>({ max: 20_000 });
+
 @Injectable()
 export class LogsService {
   constructor() {}
@@ -51,5 +60,179 @@ export class LogsService {
     req.on('close', () => {
       res.send();
     });
+  }
+  private async parseFilters(queryObj: any) {
+    const filters: {
+      limit?: number;
+      type?: string;
+      env?: string;
+      appName?: string;
+      search?: string;
+      range?: string;
+    } = {};
+    const raw = queryObj.query as string | undefined;
+    if (raw) {
+      const parts = raw.split(/[&, \s]+/);
+      for (const p of parts) {
+        const [k, v] = p.split(':');
+        if (!k || v === undefined) continue;
+        const key = k.trim();
+        const val = v.trim();
+        if (key === 'type') filters.type = val;
+        else if (key == 'env' || key === 'enviornment') filters.env = val;
+        else if (key == 'app' || key === 'appName') filters.appName = val;
+        else if (key == 'search') filters.search = val;
+        else if (key == 'range') filters.range = val;
+        else if (key == 'limit') filters.limit = Number(val);
+      }
+    }
+    if (queryObj.type) filters.type = String(queryObj.type);
+    if (queryObj.env) filters.env = String(queryObj.env);
+    if (queryObj.appName) filters.appName = String(queryObj.appName);
+    if (queryObj.search) filters.search = String(queryObj.appName);
+    if (queryObj.range) filters.range = String(queryObj.range);
+    if (queryObj.limit) filters.limit = Number(queryObj.limit);
+    return filters;
+  }
+  private buildCacheKey(userId: string, filters: any) {
+    return `${userId}:${JSON.stringify(filters)}`;
+  }
+
+  private isCoolingDown(userId: string) {
+    const now = Date.now();
+    const last = queryCooldown.get(userId);
+    if (last && now - last < 2000) return true;
+    queryCooldown.set(userId, now);
+    return false;
+  }
+  async getLogs(req: any) {
+    const userId = req.user.id;
+    const parsed: any = this.parseFilters(req.query);
+    let limit = parsed.limit ?? 100;
+    if (limit > MAX_LIMIT) limit = MAX_LIMIT;
+    if (limit < 1) limit = 1;
+    let timestampFrom: number | undefined;
+    let timestampTo: number | undefined;
+    if (parsed.range) {
+      const match = parsed.range.match(/^(\d+)([smhd])$/);
+      if (match) {
+        const value = Number(match[1]);
+        const unit = match[2];
+        const nowSec = Math.floor(Date.now() / 1000);
+        const seconds = {
+          s: value,
+          m: value * 60,
+          h: value * 3600,
+          d: value * 86400,
+        }[unit];
+        timestampFrom = nowSec - seconds;
+        timestampTo = nowSec;
+      }
+    }
+    if (parsed.from) {
+      const f = Number(parsed.from);
+      timestampFrom = f > 2e12 ? Math.floor(f / 1000) : f;
+    }
+    if (parsed.to) {
+      const t = Number(parsed.to);
+      timestampTo = t > 2e12 ? Math.floor(t / 1000) : t;
+    }
+    if (!timestampFrom || !timestampTo) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      timestampTo = nowSec;
+      timestampFrom = nowSec - 20 * 86400;
+    }
+    const { type, env, appName, search } = parsed;
+    if (this.isCoolingDown(userId)) {
+      const fallback = resultCache.get(this.buildCacheKey(userId, parsed));
+      if (fallback) {
+        return {
+          fallback: true,
+          cached: true,
+          count: fallback.rows.length,
+          totalCount: fallback.totalCount,
+          logs: fallback.rows,
+        };
+      }
+    }
+    const filters = {
+      limit,
+      type,
+      env,
+      appName,
+      search,
+      timestampFrom,
+      timestampTo,
+    };
+    const cachedKey = this.buildCacheKey(userId, filters);
+    const cached = resultCache.get(cachedKey);
+    if (cached && Date.now() - cached.ts < 1000) {
+      return {
+        cached: true,
+        count: cached.rows.length,
+        totalCount: cached.totalCount,
+        logs: cached.rows,
+      };
+    }
+
+    const where = [`userId = {userId:String}`];
+    if (timestampFrom) where.push(`timestamp >= {from: UIn32}`);
+    if (timestampTo) where.push(`timestamp <= {to:UInt32}`);
+    if (type) where.push(`type = {type: String}`);
+    if (env) where.push(`environment = {env: String}`);
+    if (appName) where.push(`appName = {appName: String}`);
+    if (search) where.push(`message ILIKE {search: String}`);
+
+    const queryLogs = `SELECT * FROM logs.events WHERE ${where.join(' AND ')}
+      ORDER BY timestamp DESC LIMIT {limit: UInt32}
+      `;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const from24h = nowSec - 24 * 60 * 60;
+    const to24h = nowSec;
+    const where24h = [`userId = {userId:String}`];
+    where24h.push(`timestamp >= {from24h:UInt32}`);
+    where24h.push(`timestamp <=  {to24h: UInt32}`);
+    const queryCount = `
+      SELECT count() AS total FROM logs.events WHERE ${where24h.join(' AND ')}
+      `;
+    const [rsLogs, rsCount] = await Promise.all([
+      clickhouse.query({
+        query: queryLogs,
+        format: 'JSONEachRow',
+        query_params: {
+          userId,
+          type,
+          env,
+          appName,
+          search,
+          from: timestampFrom,
+          to: timestampTo,
+          limit,
+        },
+      }),
+      clickhouse.query({
+        query: queryCount,
+        format: 'JSONEachRow',
+        query_params: {
+          userId,
+          from24h,
+          to24h,
+        },
+      }),
+    ]);
+    const rows = await rsLogs.json();
+    const [{ total }] = (await rsCount.json()) as any;
+    resultCache.set(cachedKey, {
+      rows,
+      totalCount: total,
+      ts: Date.now(),
+    });
+    return {
+      count: rows.length,
+      totalCount: total,
+      from: timestampFrom,
+      to: timestampTo,
+      logs: rows,
+    };
   }
 }
