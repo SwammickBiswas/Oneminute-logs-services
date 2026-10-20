@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  PayloadTooLargeException,
+} from '@nestjs/common';
 import { publishLogBatch } from '../../nats/producer';
 import { Response } from 'express';
 import { clickhouse } from '../../clickhouse/client';
@@ -12,13 +16,36 @@ const resultCache = new LRUCache<
   { rows: any[]; totalCount: number; ts: number }
 >({ max: 20_000 });
 
+const LOG_BATCH_LIMITS = {
+  free: { maxLogs: 100, maxBytes: 100_000 },
+  starter: { maxLogs: 500, maxBytes: 500_000 },
+  pro: { maxLogs: 2_000, maxBytes: 1_500_000 },
+  business: { maxLogs: 5_000, maxBytes: 2_000_000 },
+};
+type LogBatchPlan = keyof typeof LOG_BATCH_LIMITS;
+
 @Injectable()
 export class LogsService {
   constructor() {}
-  async sendLogs(body: any, keyId: string, userId: string) {
+  async sendLogs(body: any, keyId: string, userId: string, userPlan: string) {
     const serverReceivedAt = Date.now();
+    const logs = body.logs;
+    if (!Array.isArray(logs)) {
+      throw new BadRequestException('Logs must be an array');
+    }
+    const limits = this.getLogBatchLimits(userPlan);
+    const logsSizeBytes = Buffer.byteLength(JSON.stringify(logs), 'utf-8');
+    if (logs.length > limits.maxLogs) {
+      throw new BadRequestException('Too many logs in one batch');
+    }
+    if (logsSizeBytes > limits.maxBytes) {
+      throw new PayloadTooLargeException('Log Batch exceeds maximum size.');
+    }
     await publishLogBatch(keyId, userId, body.logs, serverReceivedAt);
     return { message: 'OK' };
+  }
+  private getLogBatchLimits(userPlan: string) {
+    return LOG_BATCH_LIMITS[userPlan as LogBatchPlan] ?? LOG_BATCH_LIMITS.free;
   }
   async startSSE(req: any, res: Response) {
     const userId = req.user.id;

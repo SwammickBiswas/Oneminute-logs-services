@@ -31,3 +31,11 @@ export const PLAN_DEFAULTS: Record<PlanTier, { events_limit: number }> = {
   [PlanTier.PRO]: { events_limit: 500000 },
   [PlanTier.BUSINESS]: { events_limit: 1000000 },
 };
+
+export function normalizePlanTier(raw: string | undefined | null): PlanTier {
+  const lower = raw?.toLowerCase();
+  if (Object.values(PlanTier).includes(lower as PlanTier)) {
+    return lower as PlanTier;
+  }
+  return PlanTier.FREE;
+}

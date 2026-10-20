@@ -3,6 +3,8 @@ import { getNats } from './index';
 import Redis from 'ioredis';
 import { clickhouse } from '../clickhouse/client';
 import { broadcastLogs } from '../sse/sseRegistry';
+import { PLAN_REDIS_TTL_SEC, usageRedisKey, VERSION } from '../configs';
+import { usageCache } from '../guards/usage.guard';
 
 const redis = new Redis({
   host: process.env.REDIS_HOST || 'localhost',
@@ -102,6 +104,20 @@ export async function startLogsConsumer() {
         values: transformed,
         format: 'JSONEachRow',
       });
+
+      const usageKey = usageRedisKey(userId);
+      await redis.hincrby(usageKey, 'events_used', transformed.length);
+      await redis.expire(usageKey, PLAN_REDIS_TTL_SEC);
+      await redis.sadd(`oml:usage:dirty:${VERSION}`, userId);
+      const lruKey = `usage:${userId}`;
+      const cached = usageCache.get(lruKey);
+      if (cached) {
+        usageCache.set(lruKey, {
+          ...cached,
+          events_used: cached.events_used + transformed.length,
+        });
+      }
+
       broadcastLogs(transformed);
 
       msg.ack();

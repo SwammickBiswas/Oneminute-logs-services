@@ -10,6 +10,7 @@ import {
 import { AuthGuard } from '../../guards/auth.guard';
 import { LogsService } from './logs.service';
 import express from 'express';
+import { UsageGuard } from '../../guards/usage.guard';
 @Controller('logs')
 @UseGuards(AuthGuard)
 export class LogsController {
@@ -19,8 +20,14 @@ export class LogsController {
     return this.logsService.getLogs(req);
   }
   @Post('send')
+  @UseGuards(UsageGuard)
   async sendLogs(@Req() req: any, @Body() body: any) {
-    return this.logsService.sendLogs(body, req.user.keyId, req.user.id);
+    return this.logsService.sendLogs(
+      body,
+      req.user.keyId,
+      req.user.id,
+      req.plan,
+    );
   }
 
   @Get('stream')

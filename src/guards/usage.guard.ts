@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -12,9 +13,11 @@ import { REDIS_CLIENT } from '../infra/redis.module';
 import { Redis } from 'ioredis';
 import {
   hardLockRedisKey,
+  normalizePlanTier,
   PLAN_DEFAULTS,
   PLAN_LRU_TTL_MS,
   PLAN_REDIS_TTL_SEC,
+  planRedisKey,
   PlanTier,
   usageRedisKey,
 } from '../configs';
@@ -52,6 +55,32 @@ export class UsageGuard implements CanActivate {
   ) {}
   private async isHardLocked(userId: string): Promise<boolean> {
     return (await this.redis.exists(hardLockRedisKey(userId))) === 1;
+  }
+  private async resolvePlan(userId: string): Promise<CachedPlan> {
+    const lryKey = `plan:${userId}`;
+    const cached = planCache.get(lryKey);
+    if (cached) return cached;
+    const rkey = planRedisKey(userId);
+    const rPlan = await this.redis.hgetall(rkey);
+    if (rPlan?.name) {
+      void this.redis.expire(rkey, PLAN_REDIS_TTL_SEC);
+      const entry: CachedPlan = { name: normalizePlanTier(rPlan.name) };
+      planCache.set(lryKey, entry);
+      return entry;
+    }
+
+    const record = await this.db.query.plan.findFirst({
+      where: (p) => eq(p.user_id, userId),
+      columns: {
+        name: true,
+      },
+    });
+    const planName = normalizePlanTier(record?.name);
+    const entry: CachedPlan = { name: planName };
+    await this.redis.hset(rkey, { name: planName });
+    await this.redis.expire(rkey, PLAN_REDIS_TTL_SEC);
+    planCache.set(lryKey, entry);
+    return entry;
   }
   private async getOrCreateUsage(
     userId: string,
@@ -123,6 +152,28 @@ export class UsageGuard implements CanActivate {
       throw new UnauthorizedException('Unauthorized');
     }
     if (await this.isHardLocked(userId)) {
+      throw new ForbiddenException(
+        'Your account has been locked. You have exceeded the usage limit for your current plan.',
+      );
     }
+
+    const plan = await this.resolvePlan(userId);
+
+    request.plan = plan.name;
+    const planDefaults =
+      PLAN_DEFAULTS[plan.name] ?? PLAN_DEFAULTS[PlanTier.FREE];
+
+    const usage = await this.getOrCreateUsage(userId, planDefaults);
+
+    const effectiveUsageLimit =
+      usage.events_limit > 0 ? usage.events_limit : planDefaults.events_limit;
+
+    if (usage.events_used >= effectiveUsageLimit) {
+      throw new ForbiddenException(
+        'You have reached your usage quota. Please upgrade your OneMinute logs account plan.',
+      );
+    }
+
+    return true;
   }
 }
