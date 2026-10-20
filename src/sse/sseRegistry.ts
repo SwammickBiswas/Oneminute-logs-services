@@ -22,7 +22,7 @@ export function broadcastLogs(newLogs: any[]) {
     const matched = [...newLogs].reverse().filter((log) => {
       if (log.userId !== filters.userId) return false;
       if (filters.type && log.type !== filters.type) return false;
-      if (filters.env && log.enviornment !== filters.env) return false;
+      if (filters.env && log.environment !== filters.env) return false;
       if (filters.appName && log.appName !== filters.appName) return false;
       if (filters.search && !log.messages.includes(filters.search))
         return false;

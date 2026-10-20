@@ -13,7 +13,7 @@ export const createLogsTable = async () => {
     type LowCardinality(String),
     message String,
     appName LowCardinality(String),
-    enviornment LowCardinality(String),
+    environment LowCardinality(String),
     importance Nullable(Int32),
     subsystem Nullable(String),
     service Nullable(String),

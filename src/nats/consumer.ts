@@ -87,7 +87,7 @@ export async function startLogsConsumer() {
           message: log.message,
           service: log.service ?? null,
           appName: log.appName ?? 'default',
-          enviornment: log.enviornment ?? log.environment ?? 'development',
+          environment: log.environment ?? log.environment ?? 'development',
           importance: toImportance(log.importance),
           subsystem: log.subsystem ?? null,
           operation: log.operation ?? null,

@@ -34,7 +34,7 @@ export class LogsService {
     res.flushHeaders();
     const conditions = [`userId = {userId:String}`];
     if (type) conditions.push(`type = {type:String}`);
-    if (env) conditions.push(`environment = {env:string}`);
+    if (env) conditions.push(`environment = {env:String}`);
     if (appName) conditions.push(`appName = {appName:String}`);
     if (search) conditions.push(`message ILIKE {search:String}`);
     const query = `
@@ -61,7 +61,7 @@ export class LogsService {
       res.send();
     });
   }
-  private async parseFilters(queryObj: any) {
+  private parseFilters(queryObj: any) {
     const filters: {
       limit?: number;
       type?: string;
@@ -79,7 +79,7 @@ export class LogsService {
         const key = k.trim();
         const val = v.trim();
         if (key === 'type') filters.type = val;
-        else if (key == 'env' || key === 'enviornment') filters.env = val;
+        else if (key == 'env' || key === 'environment') filters.env = val;
         else if (key == 'app' || key === 'appName') filters.appName = val;
         else if (key == 'search') filters.search = val;
         else if (key == 'range') filters.range = val;
@@ -176,7 +176,7 @@ export class LogsService {
     }
 
     const where = [`userId = {userId:String}`];
-    if (timestampFrom) where.push(`timestamp >= {from: UIn32}`);
+    if (timestampFrom) where.push(`timestamp >= {from: UInt32}`);
     if (timestampTo) where.push(`timestamp <= {to:UInt32}`);
     if (type) where.push(`type = {type: String}`);
     if (env) where.push(`environment = {env: String}`);
