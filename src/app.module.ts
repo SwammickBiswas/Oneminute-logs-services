@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module';
 import { RedisModule } from './infra/redis.module';
 import { LogsModule } from './modules/logs/logs.module';
 import { ScheduleModule } from '@nestjs/schedule';
+import { BillingModule } from './modules/billing/billing.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ScheduleModule } from '@nestjs/schedule';
     RedisModule,
     ApiKeyModule,
     LogsModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

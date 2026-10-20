@@ -15,6 +15,13 @@
       "when": 1792486039359,
       "tag": "0001_flimsy_wong",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792512962718,
+      "tag": "0002_uneven_paper_doll",
+      "breakpoints": true
     }
   ]
 }
