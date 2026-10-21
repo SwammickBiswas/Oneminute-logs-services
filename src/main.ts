@@ -2,7 +2,6 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { createLogsTable } from './clickhouse/schema';
-import { startLogsConsumer } from './nats/consumer';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { initNatsStream } from './nats/initStream';
 import { startWorkers } from './infra/start.worker';
