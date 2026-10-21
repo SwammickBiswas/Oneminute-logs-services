@@ -233,15 +233,10 @@ export class BillingService {
       .from(schema.payment_invoices)
       .where(eq(schema.payment_invoices.user_id, userId))
       .orderBy(desc(schema.payment_invoices.created_at));
+
     return { invoices };
   }
   async handleStripeWebhook(signature: string | undefined, rawBody: Buffer) {
-    console.log('[BillingService] handleStripeWebhook:entered', {
-      signaturePresent: Boolean(signature),
-      rawBodyIsBuffer: Buffer.isBuffer(rawBody),
-      rawBodyLength: rawBody?.length ?? 0,
-    });
-
     const webhookSecret = this.configService.get<string>(
       'STRIPE_WEBHOOK_SECRET',
     );
@@ -640,39 +635,104 @@ export class BillingService {
   private fromUnix(value?: number | null) {
     return value ? new Date(value * 1000) : null;
   }
-
   private async saveInvoice(invoice: Stripe.Invoice) {
     const stripeInvoiceId = invoice.id;
+
     if (!stripeInvoiceId) {
-      console.warn('[BillingService] saveInvoice:skipped; no invoice ID');
+      console.warn('[BillingService] Invoice has no ID; skipping');
       return;
     }
+
     const invoiceData = invoice as any;
+
     const stripeCustomerId =
       typeof invoice.customer === 'string'
         ? invoice.customer
         : invoice.customer?.id;
+
     const stripeSubscriptionId =
       typeof invoiceData.subscription === 'string'
         ? invoiceData.subscription
         : invoiceData.subscription?.id ||
           invoiceData.parent?.subscription_details?.subscription;
 
+    console.log('[BillingService] Saving Stripe invoice', {
+      stripeInvoiceId,
+      status: invoice.status,
+      stripeCustomerId,
+      stripeSubscriptionId,
+    });
+
     const userId = await this.getUserIdForInvoice(
       invoice,
       stripeCustomerId,
       stripeSubscriptionId,
     );
+
     if (!userId) {
-      console.warn(
-        '[BillingService] saveInvoice:cannot associate invoice with user',
-        {
-          invoiceId: stripeInvoiceId,
-          stripeCustomerId: stripeCustomerId ?? null,
-          stripeSubscriptionId: stripeSubscriptionId ?? null,
-        },
-      );
+      console.warn('[BillingService] Cannot associate invoice with user', {
+        stripeInvoiceId,
+        stripeCustomerId,
+        stripeSubscriptionId,
+      });
       return;
+    }
+
+    const firstLinePeriod = invoiceData.lines?.data?.[0]?.period;
+
+    const values = {
+      user_id: userId,
+      stripe_invoice_id: stripeInvoiceId,
+      status: invoice.status,
+      currency: invoice.currency,
+      amount_due: invoice.amount_due,
+      amount_paid: invoice.amount_paid,
+      hosted_invoice_url: invoice.hosted_invoice_url,
+      invoice_pdf: invoice.invoice_pdf,
+      period_start: this.fromUnix(
+        firstLinePeriod?.start ?? invoiceData.period_start,
+      ),
+      period_end: this.fromUnix(firstLinePeriod?.end ?? invoiceData.period_end),
+      created_at: this.fromUnix(invoice.created) ?? new Date(),
+    };
+
+    console.log('[BillingService] Writing invoice to database', {
+      stripeInvoiceId,
+      userId,
+      status: values.status,
+      amountPaid: values.amount_paid,
+    });
+
+    try {
+      await this.db
+        .insert(schema.payment_invoices)
+        .values(values)
+        .onConflictDoUpdate({
+          target: schema.payment_invoices.stripe_invoice_id,
+          set: {
+            status: values.status,
+            currency: values.currency,
+            amount_due: values.amount_due,
+            amount_paid: values.amount_paid,
+            hosted_invoice_url: values.hosted_invoice_url,
+            invoice_pdf: values.invoice_pdf,
+            period_start: values.period_start,
+            period_end: values.period_end,
+          },
+        });
+
+      console.log('[BillingService] Invoice saved successfully', {
+        stripeInvoiceId,
+        userId,
+      });
+    } catch (error) {
+      console.error('[BillingService] Invoice database write failed', {
+        stripeInvoiceId,
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      throw error;
     }
   }
 }
