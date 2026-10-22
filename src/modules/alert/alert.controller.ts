@@ -11,6 +11,7 @@ export class AlertController {
   async listAlerts(@Req() req: any) {
     return this.alertService.listAlerts(req.user.id);
   }
+
   @Post()
   @UseGuards(UsageGuard)
   async createAlert(@Req() req: any, @Body() body: any) {
@@ -21,7 +22,7 @@ export class AlertController {
   async verifyWebhook(@Req() req: any, @Body() payload: any) {
     return this.alertService.verifyWebhook({
       plan: req.plan,
-      signature: payload.singature,
+      signature: payload.signature,
       timestamp: payload.timestamp,
       body: payload.body,
     });

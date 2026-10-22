@@ -34,4 +34,13 @@ export class LogsController {
   async startSSE(@Req() req: any, @Res() res: express.Response) {
     return this.logsService.startSSE(req, res);
   }
+  @Get('get-dashboard-logs')
+  async getDashboardLogs(@Req() req: any) {
+    return this.logsService.getLogs(req);
+  }
+
+  @Get('metrics/stream')
+  async metricsSSE(@Req() req: any, @Res() res: express.Response) {
+    return this.logsService.metricsSSE(req, res);
+  }
 }

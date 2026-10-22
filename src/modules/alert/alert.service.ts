@@ -25,7 +25,7 @@ type CreateAlertPayload = {
   conditions: AlertCondition[];
   threshold: {
     count: number;
-    windowsMinutes: number;
+    windowMinutes: number;
   };
   webhook: {
     url: string;
@@ -107,7 +107,7 @@ export class AlertService {
           value: condition.value.trim(),
         })),
         threshold_count: payload.threshold.count,
-        threshold_window_minutes: payload.threshold.windowsMinutes,
+        threshold_window_minutes: payload.threshold.windowMinutes,
         webhook_url: webhookUrl,
         cooldown_period: payload.cooldownPeriod,
         summary: payload.summary,
@@ -160,8 +160,8 @@ export class AlertService {
       throw new BadRequestException('Threshold count must be at least 1');
     }
     if (
-      !Number.isInteger(payload.threshold?.windowsMinutes) ||
-      payload.threshold?.windowsMinutes < 1
+      !Number.isInteger(payload.threshold?.windowMinutes) ||
+      payload.threshold?.windowMinutes < 1
     ) {
       throw new BadRequestException(
         'Threshold window must be at least 1 minute',

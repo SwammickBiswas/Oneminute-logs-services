@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   PayloadTooLargeException,
 } from '@nestjs/common';
@@ -9,6 +10,8 @@ import { clickhouse } from '../../clickhouse/client';
 import { addClient } from '../../sse/sseRegistry';
 import { LRUCache } from 'lru-cache/raw';
 import { MAX_LIMIT } from '../../configs';
+import { Redis } from 'ioredis';
+import { REDIS_CLIENT } from '../../infra/redis.module';
 
 const queryCooldown = new LRUCache<string, number>({ max: 50_000 });
 const resultCache = new LRUCache<
@@ -26,7 +29,10 @@ type LogBatchPlan = keyof typeof LOG_BATCH_LIMITS;
 
 @Injectable()
 export class LogsService {
-  constructor() {}
+  constructor(
+    @Inject(REDIS_CLIENT)
+    private readonly redis: Redis,
+  ) {}
   async sendLogs(body: any, keyId: string, userId: string, userPlan: string) {
     const serverReceivedAt = Date.now();
     const logs = body.logs;
@@ -261,5 +267,42 @@ export class LogsService {
       to: timestampTo,
       logs: rows,
     };
+  }
+  async metricsSSE(req: any, res: Response) {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders();
+    let lastPayload: any = null;
+    const interval = setInterval(async () => {
+      const rate = parseInt(
+        (await this.redis.get('ingest:last_rate')) || '0',
+        10,
+      );
+      const backlog = parseInt(
+        (await this.redis.get('ingest:backlog')) || '0',
+        10,
+      );
+      const avgLatency = parseInt(
+        (await this.redis.get('ingest:avg_latency')) || '0',
+        10,
+      );
+      const payload = {
+        ingestRate: rate,
+        backlog,
+        avgLatency,
+      };
+      if (
+        !lastPayload ||
+        JSON.stringify(payload) !== JSON.stringify(lastPayload)
+      ) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        lastPayload = payload;
+      }
+    }, 1000);
+    req.on('close', () => {
+      clearInterval(interval);
+      res.end();
+    });
   }
 }
